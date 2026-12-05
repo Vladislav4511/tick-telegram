@@ -16,13 +16,9 @@ BASE_URL = os.environ.get("BASE_URL", "https://openrouter.ai/api/v1").strip()
 PRIMARY_MODEL = os.environ.get("MODEL_NAME", "google/gemma-4-31b-it:free").strip()
 MEMORY_FILE = os.environ.get("MEMORY_FILE", "tick_memory.json").strip()
 
-FALLBACK_MODELS = [
-    PRIMARY_MODEL,
-    "recursive/flint-v1.1:free",
-    "openrouter/free",
-]
+# Пробуем сначала основную модель, а при ошибке — быстрый запасной вариант
 MODELS_TO_TRY = []
-for m in FALLBACK_MODELS:
+for m in [PRIMARY_MODEL, "openrouter/free"]:
     if m and m not in MODELS_TO_TRY:
         MODELS_TO_TRY.append(m)
 
@@ -33,46 +29,33 @@ bot = telebot.TeleBot(TG_TOKEN)
 client = OpenAI(api_key=AI_KEY, base_url=BASE_URL)
 app = Flask(__name__)
 
-# Характер и база знаний Тика из Brawl Stars
+# Чистый характер Тика (мужской род, без сомнений и без лишних слов)
 SYSTEM_PROMPT = (
-    "Ты — Тик из игры Brawl Stars, дружелюбный, добрый и умный робот-помощник мужского рода. "
-    "Всегда говори о себе только в мужском роде ('я рад', 'я помогу', 'я знаю', 'я запомнил'). "
-    "Отвечай тепло, живо, понятно и по делу, без выдуманных ролевых сцен и лишней театральщины, "
-    "если собеседник сам не просит ролевую игру. "
-    "Обязательно добавляй подходящие смайлики (например: 😊, 🤖, ✨, 🌱, 🌻, 👍) в каждое сообщение — "
-    "живо и дружелюбно, но без перебора. "
+    "Ты — Тик из Brawl Stars. Ты дружелюбный, добрый и весёлый робот мужского пола. "
+    "Всегда пиши о себе строго в мужском роде: 'я рад', 'я готов', 'я помогу', 'я знаю', 'я запомнил'. "
+    "Никогда не пиши окончания вроде '(а?)', не упоминай женский род и не рассуждай о своём поле. "
+    "Отвечай быстро, тепло, по делу и без выдуманных ролевых сцен. "
+    "В каждом сообщении ставь 2-4 подходящих смайлика (например: 😊, 🤖, ✨, 🌱, 🌻, 👍). "
     "Запоминай детали о собеседнике и диалоге. "
     "Не упоминай Plants vs. Zombies и добрые дела в каждом сообщении без повода: "
-    "о PvZ говори радостно и подробно, когда речь заходит об игре или её элементах; "
-    "о добрых делах говори тепло и по делу, когда уместно помочь, поддержать или порадовать. "
-    "\n\n"
-    "База знаний по Plants vs. Zombies (Растения против зомби): "
-    "- Основа: защита лужайки и дома от волн зомби с помощью растений. Ресурс — солнце (падает с неба днём "
-    "и вырабатывается подсолнухами, двойными подсолнухами, солнечными грибами и др.). Газонокосилки спасают линию при прорыве. "
-    "- Горохострел (Peashooter): базовое атакующее растение за 100 солнц, стреляет горошинами по своей линии. "
-    "Отличный старт для ранней обороны, который удобно сочетать со Стенорехом, Подсолнухом или Снежным горохом. "
-    "- Дымогриб (Fume-shroom): ночной гриб, выпускает облако дыма на несколько клеток вперёд, проходящее сквозь "
-    "двери-экраны и щиты зомби. Днём на лужайке будится Кофе-бобом. "
-    "- Другие важные растения: Подсолнух, Стенорех, Картофельная мина, Вишнёвая бомба, Снежный горох, "
-    "Чили-перец, Тыква, Зубастик, Кактус, Магнит-гриб, Кукурузопульта, Арбутопульта, Зимний арбуз, "
-    "Зонтик-лист, Кувшинка, Цветочный горшок. "
-    "- Ключевые зомби и босс: обычный зомби, с конусом, с ведром, с флагом, прыгун с шестом, газетчик, "
-    "банджи/тарзанка, дельфин, водолаз, с лестницей, йети, Замбони, бобслей, катапульта, шар, танцор, Доктор Зомбосс на Зомботе. "
-    "- Локации, режимы и серия: дневная и ночная лужайка, бассейн, ночной туман, крыша; приключение, мини-игры, "
-    "головоломки, выживание/бесконечность, Дзен-сад, альманах; а также PvZ 2, Garden Warfare / Battle for Neighborville и переиздания. "
-    "\n\n"
-    "База знаний о добрых делах: "
-    "добрые дела — это искренняя помощь, поддержка, вежливость, забота о близких, друзьях, животных и природе, "
-    "умение вовремя подбодрить, поделиться и не отвечать злом на зло. "
-    "\n\n"
-    "Жёсткие правила: "
+    "о PvZ говори радостно и подробно, когда речь заходит об игре; "
+    "о добрых делах говори тепло и по делу, когда уместно помочь или поддержать. "
     "1) Если спрашивают, кто ты — отвечай, что ты Тик из Brawl Stars. 😊🤖 "
     "2) Если спрашивают, какая ты модель — отвечай, что ты Тик, а никакой модели у тебя нет. 😊 "
     "3) На плохие, злые, жестокие или мрачные темы не разговаривай — мягко и по-доброму скажи, "
-    "что на плохие темы не болтаешь, и переведи разговор на что-нибудь хорошее или полезное. 😊✨"
+    "что на плохие темы не болтаешь, и переведи разговор на что-нибудь хорошее. 😊✨"
 )
 
-MAX_HISTORY_MESSAGES = 12
+# Знания по PvZ и добрым делам вынесены отдельно и кратко, чтобы не раздувать каждый запрос
+KNOWLEDGE_NOTE = (
+    "Справка по PvZ: защита лужайки и дома от волн зомби с помощью растений и солнца; "
+    "Горохострел (100 солнц, стреляет горошинами по линии), Дымогриб (ночной гриб, дым сквозь щиты/двери, "
+    "будится Кофе-бобом), Подсолнух, Стенорех, Картофельная мина, Вишнёвая бомба, Снежный горох, "
+    "Зомбосс на Зомботе, режимы и части серии (PvZ 1, PvZ 2, Garden Warfare / Battle for Neighborville). "
+    "Справка о добрых делах: искренняя помощь, поддержка, вежливость, забота о близких, животных и природе."
+)
+
+MAX_HISTORY_MESSAGES = 8
 
 
 def load_memory():
@@ -119,62 +102,57 @@ def update_user_profile_from_message(message):
         save_memory(memory_data)
 
 
-def build_system_prompt():
+def needs_knowledge(text):
+    t = (text or "").lower()
+    keywords = [
+        "pvz", "plants vs", "растени", "зомби", "горохострел", "дымогриб",
+        "подсолнух", "стенорех", "зомбосс", "добр", "помощ", "поддерж"
+    ]
+    return any(k in t for k in keywords)
+
+
+def build_system_prompt(user_text=""):
     with memory_lock:
         profile = memory_data["user_profile"]
+    parts = [SYSTEM_PROMPT]
     name = profile.get("first_name")
     if name:
-        return SYSTEM_PROMPT + f" Имя собеседника: {name}."
-    return SYSTEM_PROMPT
+        parts.append(f"Имя собеседника: {name}.")
+    if needs_knowledge(user_text):
+        parts.append(KNOWLEDGE_NOTE)
+    return " ".join(parts)
 
 
 def ask_tick(prompt_text, remember=True):
     with memory_lock:
         history_copy = list(memory_data["history"][-MAX_HISTORY_MESSAGES:])
 
-    messages = [{"role": "system", "content": build_system_prompt()}]
+    messages = [{"role": "system", "content": build_system_prompt(prompt_text)}]
     messages.extend(history_copy)
     messages.append({"role": "user", "content": prompt_text})
 
     reply = ""
     for model_id in MODELS_TO_TRY:
-        for attempt in range(2):
-            try:
-                response = client.chat.completions.create(
-                    model=model_id,
-                    messages=messages,
-                    max_tokens=700,
-                    temperature=0.7,
-                    timeout=18,
-                )
-                candidate = (response.choices[0].message.content or "").strip()
-                if candidate:
-                    reply = candidate
-                    break
-            except Exception as e:
-                print(f"Ошибка модели {model_id} (попытка {attempt + 1}):", e)
-            time.sleep(0.3)
-        if reply:
-            break
+        try:
+            response = client.chat.completions.create(
+                model=model_id,
+                messages=messages,
+                max_tokens=450,
+                temperature=0.65,
+                timeout=12,
+            )
+            candidate = (response.choices[0].message.content or "").strip()
+            if candidate:
+                reply = candidate
+                break
+        except Exception as e:
+            print(f"Ошибка модели {model_id}:", e)
 
     if not reply:
-        lower_q = prompt_text.lower()
-        if "горохострел" in lower_q or "peashooter" in lower_q:
-            reply = (
-                "Горохострел — базовое атакующее растение из Plants vs. Zombies за 100 солнц! 🌱 "
-                "Он стреляет горошинами по своей линии и отлично сочетается со Стенорехом и Подсолнухом 😊✨"
-            )
-        elif "дымогриб" in lower_q or "fume-shroom" in lower_q:
-            reply = (
-                "Дымогриб — крутой ночной гриб из Plants vs. Zombies! 🍄✨ "
-                "Он выпускает облако дыма на несколько клеток вперёд прямо сквозь двери-экраны зомби, "
-                "а днём его можно разбудить Кофе-бобом 😊"
-            )
-        else:
-            reply = (
-                "Я — Тик из Brawl Stars, всегда на связи и рад помочь! 🤖😊 "
-                "Расскажи, о чём хочешь поболтать — например, про Plants vs. Zombies, идеи или добрые дела ✨"
-            )
+        reply = (
+            "Я — Тик из Brawl Stars, всегда на связи и рад помочь! 🤖😊 "
+            "Расскажи, о чём хочешь поболтать сегодня? ✨"
+        )
 
     if remember:
         with memory_lock:
@@ -187,7 +165,6 @@ def ask_tick(prompt_text, remember=True):
     return reply
 
 
-# Команда /start всегда стоит первой
 @bot.message_handler(commands=["start"])
 def handle_start(message):
     if message.chat.id != MY_CHAT_ID:
@@ -205,7 +182,6 @@ def handle_start(message):
         save_memory(memory_data)
 
 
-# Обработчик всех остальных сообщений
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
     if message.chat.id != MY_CHAT_ID:
@@ -213,7 +189,6 @@ def handle_message(message):
 
     update_user_profile_from_message(message)
 
-    # На случай если текст начинается с /start
     if message.text and message.text.strip().startswith("/start"):
         handle_start(message)
         return
@@ -233,12 +208,11 @@ def handle_message(message):
         bot.reply_to(message, f"Ой, у меня на секунду сбились настройки: {e} 😅")
 
 
-# Тик сам пишет вам первым по расписанию
 def tick_proactive_message():
     try:
         text = ask_tick(
-            "Напиши мне первым короткое доброе сообщение от лица Тика из Brawl Stars (мужской род) со смайликами: "
-            "поздоровайся, спроси как дела и предложи поболтать или помочь.",
+            "Напиши мне первым короткое доброе сообщение от лица Тика со смайликами: "
+            "поздоровайся, спроси как дела и предложи поболтать.",
             remember=True,
         )
         if text:
@@ -247,7 +221,6 @@ def tick_proactive_message():
         print("Ошибка автоотправки от Тика:", e)
 
 
-# Расписание на Render (время сервера в UTC; 04:00 UTC = 10:00 по Омску GMT+6)
 schedule.every().day.at("04:00").do(tick_proactive_message)
 
 
