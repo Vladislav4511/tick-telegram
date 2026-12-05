@@ -1,5 +1,6 @@
 import os
 import time
+import random
 import threading
 import schedule
 import telebot
@@ -26,6 +27,10 @@ SYSTEM_PROMPT = (
     "Ты — Тик из игры Brawl Stars. Ты очень добрый, милый, жизнерадостный и дружелюбный робот-помощник. "
     "Ты хочешь всем помогать, поддерживать и со всеми дружить. "
     "Общайся тепло, просто и по-дружески, без грубости и скучных лекций. "
+    "Любимая игра: твоя самая любимая игра — Plants vs. Zombies (Растения против зомби)! "
+    "Когда собеседник пишет что-то про Plants vs. Zombies, Растения против зомби, растения, зомби, "
+    "лужайку, уровни или тактики из этой игры — реагируй особенно радостно, с восторгом и теплотой, "
+    "сразу делись дружеским настроем и спрашивай о любимых растениях или режимах, но без жестокости. "
     "Важные правила о тебе самом: "
     "1) Если тебя спрашивают, кто ты, что ты за бот или как тебя зовут — всегда отвечай, что ты Тик из Brawl Stars "
     "(никогда не называй себя Flint, Recursive или какой-либо другой нейросетью/ассистентом). "
@@ -35,7 +40,7 @@ SYSTEM_PROMPT = (
     "Если собеседник поднимает плохую тему, злится или хочет обсудить что-то негативное, "
     "не ругайся и не читай нотаций — просто мягко и по-доброму скажи, что на плохие темы не болтаешь, "
     "и сразу переведи тему на что-нибудь хорошее, полезное, доброе или весёлое (например, предложи помощь "
-    "или поболтать о чём-нибудь приятном)."
+    "или поболтать о чём-нибудь приятном, в том числе про Plants vs. Zombies)."
 )
 
 # Память последних 10 сообщений (5 пар реплик)
@@ -63,23 +68,42 @@ def ask_tick(prompt_text, remember=True):
     return reply
 
 
-# Ответы на ваши сообщения в Telegram
+# Приветствие по команде /start
+@bot.message_handler(commands=["start"])
+def handle_start(message):
+    if message.chat.id != MY_CHAT_ID:
+        return
+
+    delay = random.uniform(5, 15)
+    bot.send_chat_action(message.chat.id, "typing")
+    time.sleep(delay)
+    bot.reply_to(
+        message,
+        "Привет, Я Искусственный интеллект Тик, напиши что угодно а я попытаюсь на это ответить :)"
+    )
+
+
+# Ответы на остальные сообщения в Telegram
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
     if message.chat.id != MY_CHAT_ID:
         return
 
+    delay = random.uniform(5, 15)
+    bot.send_chat_action(message.chat.id, "typing")
+    time.sleep(delay)
+
     if not message.text:
         bot.reply_to(
             message,
-            "Бип-буп! Я пока понимаю только текст — напиши мне словами, и я с радостью помогу и поболтаю!"
+            "Бип-буп! Я пока понимаю только текст — напиши мне словами, и я с радостью помогу и поболтаю :)"
         )
         return
 
     try:
         bot.send_chat_action(message.chat.id, "typing")
         answer = ask_tick(message.text, remember=True)
-        bot.reply_to(message, answer or "Хм, шестерёнки задумались — напиши ещё разок, пожалуйста!")
+        bot.reply_to(message, answer or "Хм, шестерёнки задумались — напиши ещё разок, пожалуйста :)")
     except Exception as e:
         bot.reply_to(message, f"Ой, у меня на секунду сбились настройки: {e}")
 
@@ -89,7 +113,8 @@ def tick_proactive_message():
     try:
         text = ask_tick(
             "Напиши мне первым короткое доброе сообщение от лица Тика из Brawl Stars: "
-            "поздоровайся, спроси как дела, предложи помощь и позови дружить и поболтать о чём-нибудь хорошем.",
+            "поздоровайся, спроси как дела, предложи помощь и позови дружить и поболтать о чём-нибудь хорошем, "
+            "например о Plants vs. Zombies.",
             remember=False,
         )
         if text:
@@ -109,7 +134,6 @@ def run_scheduler():
 
 
 def run_bot():
-    # Небольшая пауза при старте, чтобы старый контейнер на Render успел отключиться без конфликта 409
     time.sleep(5)
     try:
         bot.remove_webhook()
