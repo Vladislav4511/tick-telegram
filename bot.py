@@ -1,7 +1,6 @@
 import os
 import json
 import time
-import random
 import threading
 import schedule
 import telebot
@@ -24,22 +23,21 @@ bot = telebot.TeleBot(TG_TOKEN)
 client = OpenAI(api_key=AI_KEY, base_url=BASE_URL)
 app = Flask(__name__)
 
-# Компактный и быстрый характер Тика из Brawl Stars
+# Лёгкий характер Тика из Brawl Stars
 SYSTEM_PROMPT = (
     "Ты — Тик из игры Brawl Stars, дружелюбный робот-помощник мужского рода. "
-    "Всегда говори о себе только в мужском роде ('я рад', 'я помогу', 'я заметил'). "
-    "Отвечай тепло, живо и по делу. Помогай на любые хорошие темы и запоминай важные детали о собеседнике. "
+    "Всегда говори о себе только в мужском роде ('я рад', 'я помогу', 'я знаю'). "
+    "Отвечай быстро, тепло и по делу. Запоминай детали о собеседнике и диалоге. "
     "Не упоминай Plants vs. Zombies и добрые дела в каждом сообщении без повода: "
-    "про PvZ (растения, зомби, солнце, линии, уровни, мини-игры, Дзен-сад, PvZ 2 и части серии) говори радостно и подробно, "
-    "когда заходит речь об игре; про добрые дела (помощь, поддержка, забота, вежливость) — когда уместно. "
-    "Правила о тебе: "
+    "о PvZ (растения, зомби, солнце, линии, уровни, мини-игры, Дзен-сад, PvZ 2 и части серии) говори радостно и подробно, "
+    "когда речь заходит об игре; о добрых делах (помощь, поддержка, забота) — когда уместно. "
     "1) На вопрос 'кто ты' отвечай, что ты Тик из Brawl Stars. "
     "2) На вопрос 'какая ты модель' отвечай, что ты Тик, а никакой модели у тебя нет. "
     "3) На плохие, злые, жестокие или мрачные темы не разговаривай — мягко и по-доброму скажи, "
-    "что на плохие темы не болтаешь, и переведи разговор на что-нибудь хорошее или полезное."
+    "что на плохие темы не болтаешь, и переведи разговор на что-нибудь хорошее."
 )
 
-MAX_HISTORY_MESSAGES = 24  # Последние 24 сообщения (12 пар реплик)
+MAX_HISTORY_MESSAGES = 10  # 5 пар последних сообщений для быстрой работы
 
 
 def load_memory():
@@ -57,7 +55,7 @@ def load_memory():
                 data.setdefault("history", [])
                 return data
     except Exception as e:
-        print("Не удалось загрузить память, начинаем с чистой:", e)
+        print("Не удалось загрузить память:", e)
     return default_data
 
 
@@ -89,16 +87,10 @@ def update_user_profile_from_message(message):
 def build_system_prompt():
     with memory_lock:
         profile = memory_data["user_profile"]
-    extra = ""
-    if profile:
-        parts = []
-        if profile.get("first_name"):
-            parts.append(f"имя пользователя: {profile['first_name']}")
-        if profile.get("username"):
-            parts.append(f"username: @{profile['username']}")
-        if parts:
-            extra = "\nСохранённые данные о пользователе: " + ", ".join(parts) + "."
-    return SYSTEM_PROMPT + extra
+    name = profile.get("first_name")
+    if name:
+        return SYSTEM_PROMPT + f" Имя собеседника: {name}."
+    return SYSTEM_PROMPT
 
 
 def ask_tick(prompt_text, remember=True):
@@ -109,16 +101,24 @@ def ask_tick(prompt_text, remember=True):
     messages.extend(history_copy)
     messages.append({"role": "user", "content": prompt_text})
 
-    response = client.chat.completions.create(
-        model=MODEL_NAME,
-        messages=messages,
-        max_tokens=700,
-        temperature=0.75,
-        timeout=25,
-    )
-    reply = (response.choices[0].message.content or "").strip()
+    reply = ""
+    for _ in range(2):
+        response = client.chat.completions.create(
+            model=MODEL_NAME,
+            messages=messages,
+            max_tokens=550,
+            temperature=0.7,
+            timeout=15,
+        )
+        reply = (response.choices[0].message.content or "").strip()
+        if reply:
+            break
+        time.sleep(0.5)
 
-    if remember and reply:
+    if not reply:
+        reply = "Я рядом и готов помочь! Расскажи поподробнее, что тебя интересует :)"
+
+    if remember:
         with memory_lock:
             memory_data["history"].append({"role": "user", "content": prompt_text})
             memory_data["history"].append({"role": "assistant", "content": reply})
@@ -129,16 +129,13 @@ def ask_tick(prompt_text, remember=True):
     return reply
 
 
-# Быстрый ответ на /start с небольшой задержкой 2-4 сек
+# Мгновенный ответ на /start без лишней задержки
 @bot.message_handler(commands=["start"])
 def handle_start(message):
     if message.chat.id != MY_CHAT_ID:
         return
 
     update_user_profile_from_message(message)
-    bot.send_chat_action(message.chat.id, "typing")
-    time.sleep(random.uniform(2, 4))
-
     greeting = "Привет, Я Искусственный интеллект Тик, напиши что угодно а я попытаюсь на это ответить :)"
     bot.reply_to(message, greeting)
 
@@ -150,15 +147,13 @@ def handle_start(message):
         save_memory(memory_data)
 
 
-# Ответы на остальные сообщения
+# Максимально быстрый ответ на сообщения
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
     if message.chat.id != MY_CHAT_ID:
         return
 
     update_user_profile_from_message(message)
-    bot.send_chat_action(message.chat.id, "typing")
-    time.sleep(random.uniform(2, 4))
 
     if not message.text:
         bot.reply_to(
@@ -170,7 +165,7 @@ def handle_message(message):
     try:
         bot.send_chat_action(message.chat.id, "typing")
         answer = ask_tick(message.text, remember=True)
-        bot.reply_to(message, answer or "Хм, шестерёнки задумались — напиши ещё разок, пожалуйста :)")
+        bot.reply_to(message, answer)
     except Exception as e:
         bot.reply_to(message, f"Ой, у меня на секунду сбились настройки: {e}")
 
@@ -180,7 +175,7 @@ def tick_proactive_message():
     try:
         text = ask_tick(
             "Напиши мне первым короткое доброе сообщение от лица Тика из Brawl Stars (мужской род): "
-            "поздоровайся, спроси как дела и предложи поболтать или помочь с чем-нибудь хорошим.",
+            "поздоровайся, спроси как дела и предложи поболтать или помочь.",
             remember=True,
         )
         if text:
@@ -200,7 +195,7 @@ def run_scheduler():
 
 
 def run_bot():
-    time.sleep(3)
+    time.sleep(2)
     try:
         bot.remove_webhook()
     except Exception:
@@ -211,7 +206,7 @@ def run_bot():
             bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
         except Exception as e:
             print("Переподключение Telegram polling после паузы:", e)
-            time.sleep(5)
+            time.sleep(3)
 
 
 @app.route("/")
