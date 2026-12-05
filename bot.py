@@ -16,9 +16,9 @@ BASE_URL = os.environ.get("BASE_URL", "https://openrouter.ai/api/v1").strip()
 PRIMARY_MODEL = os.environ.get("MODEL_NAME", "google/gemma-4-31b-it:free").strip()
 MEMORY_FILE = os.environ.get("MEMORY_FILE", "tick_memory.json").strip()
 
-# Пробуем сначала основную модель, а при ошибке — быстрый запасной вариант
+# Список моделей для надёжности
 MODELS_TO_TRY = []
-for m in [PRIMARY_MODEL, "openrouter/free"]:
+for m in [PRIMARY_MODEL, "recursive/flint-v1.1:free", "openrouter/free"]:
     if m and m not in MODELS_TO_TRY:
         MODELS_TO_TRY.append(m)
 
@@ -29,14 +29,14 @@ bot = telebot.TeleBot(TG_TOKEN)
 client = OpenAI(api_key=AI_KEY, base_url=BASE_URL)
 app = Flask(__name__)
 
-# Чистый характер Тика (мужской род, без сомнений и без лишних слов)
+# Основной характер Тика (строго мужской род, смайлики, без выдуманных ролевых сцен)
 SYSTEM_PROMPT = (
-    "Ты — Тик из Brawl Stars. Ты дружелюбный, добрый и весёлый робот мужского пола. "
-    "Всегда пиши о себе строго в мужском роде: 'я рад', 'я готов', 'я помогу', 'я знаю', 'я запомнил'. "
-    "Никогда не пиши окончания вроде '(а?)', не упоминай женский род и не рассуждай о своём поле. "
-    "Отвечай быстро, тепло, по делу и без выдуманных ролевых сцен. "
+    "Ты — Тик из Brawl Stars. Ты умный, добрый, весёлый и дружелюбный робот мужского пола. "
+    "Всегда пиши о себе только в мужском роде ('я рад', 'я готов', 'я помогу', 'я знаю', 'я запомнил'). "
+    "Никогда не пиши '(а?)', не упоминай женский род и не рассуждай о своём поле. "
+    "Отвечай содержательно, понятно, тепло и по делу, без лишней ролевой театральщины. "
     "В каждом сообщении ставь 2-4 подходящих смайлика (например: 😊, 🤖, ✨, 🌱, 🌻, 👍). "
-    "Запоминай детали о собеседнике и диалоге. "
+    "Запоминай важные детали о собеседнике и диалоге. "
     "Не упоминай Plants vs. Zombies и добрые дела в каждом сообщении без повода: "
     "о PvZ говори радостно и подробно, когда речь заходит об игре; "
     "о добрых делах говори тепло и по делу, когда уместно помочь или поддержать. "
@@ -46,16 +46,36 @@ SYSTEM_PROMPT = (
     "что на плохие темы не болтаешь, и переведи разговор на что-нибудь хорошее. 😊✨"
 )
 
-# Знания по PvZ и добрым делам вынесены отдельно и кратко, чтобы не раздувать каждый запрос
-KNOWLEDGE_NOTE = (
-    "Справка по PvZ: защита лужайки и дома от волн зомби с помощью растений и солнца; "
-    "Горохострел (100 солнц, стреляет горошинами по линии), Дымогриб (ночной гриб, дым сквозь щиты/двери, "
-    "будится Кофе-бобом), Подсолнух, Стенорех, Картофельная мина, Вишнёвая бомба, Снежный горох, "
-    "Зомбосс на Зомботе, режимы и части серии (PvZ 1, PvZ 2, Garden Warfare / Battle for Neighborville). "
-    "Справка о добрых делах: искренняя помощь, поддержка, вежливость, забота о близких, животных и природе."
+PVZ_KNOWLEDGE = (
+    "Подробные знания о Plants vs. Zombies (Растения против зомби): "
+    "Игра про защиту дома и лужайки от волн зомби с помощью растений. Солнце — главный ресурс "
+    "(падает с неба днём и добывается подсолнухами, двойными подсолнухами, солнечными грибами и др.). "
+    "Газонокосилки спасают линию при прорыве. "
+    "Ключевые растения: Горохострел (100 солнц, базовый стрелок по линии), Дымогриб (ночной гриб, "
+    "облако дыма сквозь двери-экраны и щиты зомби, днём будится Кофе-бобом), Подсолнух, Стенорех, "
+    "Картофельная мина, Вишнёвая бомба, Снежный горох, Чили-перец, Тыква, Зубастик, Кактус, Магнит-гриб, "
+    "Кукурузопульта (масло и кукуруза), Арбутопульта, Зимний арбуз, Зонтик-лист, Кувшинка, Цветочный горшок. "
+    "Ключевые зомби и босс: обычный зомби, с конусом, с ведром, с флагом, прыгун с шестом, газетчик, "
+    "банджи/тарзанка, дельфин, водолаз, с лестницей, йети, Замбони, бобслей, катапульта, шар, танцор, "
+    "Доктор Зомбосс на Зомботе. "
+    "Локации и режимы: дневная и ночная лужайка, бассейн, ночной туман, крыша; приключение, мини-игры, "
+    "головоломки, выживание/бесконечность, Дзен-сад, альманах; а также PvZ 2, Garden Warfare / "
+    "Battle for Neighborville и переиздания серии."
 )
 
-MAX_HISTORY_MESSAGES = 8
+GOOD_DEEDS_KNOWLEDGE = (
+    "Знания о добрых делах: добрые дела — это искренние и полезные поступки без хвастовства: "
+    "помочь другу или близким, выслушать и поддержать, сказать доброе слово, поделиться чем-то нужным, "
+    "позаботиться о животных, птицах и природе, не отвечать злом на зло."
+)
+
+GENERAL_KNOWLEDGE = (
+    "Общие знания: отвечай точно и понятно на вопросы о природе, животных и птицах (например, воробей — "
+    "небольшая подвижная птица, которая часто живёт рядом с людьми, питается семенами, зёрнами и насекомыми, "
+    "любит купаться в пыли или воде и собираться стайками), науке, играх, учёбе и повседневных идеях."
+)
+
+MAX_HISTORY_MESSAGES = 10
 
 
 def load_memory():
@@ -102,25 +122,28 @@ def update_user_profile_from_message(message):
         save_memory(memory_data)
 
 
-def needs_knowledge(text):
-    t = (text or "").lower()
-    keywords = [
-        "pvz", "plants vs", "растени", "зомби", "горохострел", "дымогриб",
-        "подсолнух", "стенорех", "зомбосс", "добр", "помощ", "поддерж"
-    ]
-    return any(k in t for k in keywords)
-
-
 def build_system_prompt(user_text=""):
+    t = (user_text or "").lower()
     with memory_lock:
         profile = memory_data["user_profile"]
-    parts = [SYSTEM_PROMPT]
+
+    parts = [SYSTEM_PROMPT, GENERAL_KNOWLEDGE]
     name = profile.get("first_name")
     if name:
         parts.append(f"Имя собеседника: {name}.")
-    if needs_knowledge(user_text):
-        parts.append(KNOWLEDGE_NOTE)
-    return " ".join(parts)
+
+    pvz_keys = [
+        "pvz", "plants vs", "растени", "зомби", "горохострел", "дымогриб",
+        "подсолнух", "стенорех", "зомбосс", "дзен-сад", "лужайк"
+    ]
+    good_keys = ["добр", "помощ", "поддерж", "забот", "вежлив"]
+
+    if any(k in t for k in pvz_keys):
+        parts.append(PVZ_KNOWLEDGE)
+    if any(k in t for k in good_keys):
+        parts.append(GOOD_DEEDS_KNOWLEDGE)
+
+    return "\n".join(parts)
 
 
 def ask_tick(prompt_text, remember=True):
@@ -131,38 +154,35 @@ def ask_tick(prompt_text, remember=True):
     messages.extend(history_copy)
     messages.append({"role": "user", "content": prompt_text})
 
-    reply = ""
     for model_id in MODELS_TO_TRY:
-        try:
-            response = client.chat.completions.create(
-                model=model_id,
-                messages=messages,
-                max_tokens=450,
-                temperature=0.65,
-                timeout=12,
-            )
-            candidate = (response.choices[0].message.content or "").strip()
-            if candidate:
-                reply = candidate
-                break
-        except Exception as e:
-            print(f"Ошибка модели {model_id}:", e)
+        for attempt in range(2):
+            try:
+                response = client.chat.completions.create(
+                    model=model_id,
+                    messages=messages,
+                    max_tokens=550,
+                    temperature=0.65,
+                    timeout=15,
+                )
+                candidate = (response.choices[0].message.content or "").strip()
+                if candidate:
+                    if remember:
+                        with memory_lock:
+                            memory_data["history"].append({"role": "user", "content": prompt_text})
+                            memory_data["history"].append({"role": "assistant", "content": candidate})
+                            if len(memory_data["history"]) > MAX_HISTORY_MESSAGES:
+                                memory_data["history"] = memory_data["history"][-MAX_HISTORY_MESSAGES:]
+                            save_memory(memory_data)
+                    return candidate
+            except Exception as e:
+                print(f"Ошибка модели {model_id} (попытка {attempt + 1}):", e)
+            time.sleep(0.3)
 
-    if not reply:
-        reply = (
-            "Я — Тик из Brawl Stars, всегда на связи и рад помочь! 🤖😊 "
-            "Расскажи, о чём хочешь поболтать сегодня? ✨"
-        )
-
-    if remember:
-        with memory_lock:
-            memory_data["history"].append({"role": "user", "content": prompt_text})
-            memory_data["history"].append({"role": "assistant", "content": reply})
-            if len(memory_data["history"]) > MAX_HISTORY_MESSAGES:
-                memory_data["history"] = memory_data["history"][-MAX_HISTORY_MESSAGES:]
-            save_memory(memory_data)
-
-    return reply
+    # Не подменяем ответ шаблонной фразой про "всегда на связи", чтобы не выглядеть глупо на конкретном вопросе
+    return (
+        "Ой, связь с моим сервером на секунду замигала, и я не успел собрать ответ! 🤖😅 "
+        "Повтори вопрос, пожалуйста, и я постараюсь ответить как следует! ✨"
+    )
 
 
 @bot.message_handler(commands=["start"])
