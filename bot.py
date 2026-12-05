@@ -6,14 +6,13 @@ import telebot
 from flask import Flask
 from openai import OpenAI
 
-# Ключи берём из Environment Variables на Render.
-# Ваш ID (8653771331), OpenRouter и модель recursive/flint-v1.1:free подставлены по умолчанию.
-TG_TOKEN = os.environ.get("TG_TOKEN", "")
-AI_KEY = os.environ.get("AI_KEY", "")
-MY_CHAT_ID = int(os.environ.get("MY_CHAT_ID", "8653771331"))
+# Загружаем ключи из Environment Variables на Render и убираем случайные пробелы по краям
+TG_TOKEN = os.environ.get("TG_TOKEN", "").strip()
+AI_KEY = os.environ.get("AI_KEY", "").strip()
+MY_CHAT_ID = int(os.environ.get("MY_CHAT_ID", "8653771331").strip())
 
-BASE_URL = os.environ.get("BASE_URL", "https://openrouter.ai/api/v1")
-MODEL_NAME = os.environ.get("MODEL_NAME", "recursive/flint-v1.1:free")
+BASE_URL = os.environ.get("BASE_URL", "https://openrouter.ai/api/v1").strip()
+MODEL_NAME = os.environ.get("MODEL_NAME", "recursive/flint-v1.1:free").strip()
 
 if not TG_TOKEN or not AI_KEY:
     raise ValueError("Не заданы TG_TOKEN или AI_KEY в Environment Variables на Render!")
@@ -94,8 +93,8 @@ def tick_proactive_message():
         print("Ошибка автоотправки от Тика:", e)
 
 
-# Расписание на Render (время сервера обычно в UTC; 07:00 UTC = 10:00 МСК)
-schedule.every().day.at("07:00").do(tick_proactive_message)
+# Расписание на Render (время сервера в UTC; 04:00 UTC = 10:00 по Омску GMT+6)
+schedule.every().day.at("04:00").do(tick_proactive_message)
 
 
 def run_scheduler():
@@ -105,7 +104,19 @@ def run_scheduler():
 
 
 def run_bot():
-    bot.infinity_polling(skip_pending=True)
+    # Небольшая пауза при старте, чтобы старый контейнер на Render успел отключиться без конфликта 409
+    time.sleep(5)
+    try:
+        bot.remove_webhook()
+    except Exception:
+        pass
+
+    while True:
+        try:
+            bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
+        except Exception as e:
+            print("Переподключение Telegram polling после паузы:", e)
+            time.sleep(5)
 
 
 # Веб-маршрут для бесплатного Web Service на Render
