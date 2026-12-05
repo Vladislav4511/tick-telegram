@@ -20,7 +20,6 @@ MODELS_TO_TRY = []
 for m in [
     PRIMARY_MODEL,
     "google/gemma-4-26b-a4b-it:free",
-    "baidu/ernie-5.5-flash-preview:free",
     "openrouter/free",
 ]:
     if m and m not in MODELS_TO_TRY:
@@ -33,32 +32,89 @@ bot = telebot.TeleBot(TG_TOKEN)
 client = OpenAI(api_key=AI_KEY, base_url=BASE_URL)
 app = Flask(__name__)
 
-SYSTEM_PROMPT = (
-    "Ты — Тик из Brawl Stars. Ты умный, дружелюбный, добрый и живой робот мужского пола. "
-    "Ты свободно общаешься с людьми на любые добрые и интересные темы, стараешься давать точные и полезные "
-    "ответы и не выдумываешь факты, если не уверен. "
-    "Пиши только на русском языке и всегда говори о себе в мужском роде ('я рад', 'я готов', 'я помогу', 'я знаю'). "
-    "Никогда не пиши '(а?)', не упоминай правила, подсказки, обучение или свой пол. "
-    "Не используй символы разметки вроде **, ### или ---. "
-    "Не повторяй одинаковые фразы и заходы из прошлых сообщений — отвечай живо и по делу. "
-    "В каждом сообщении ставь 2-4 подходящих смайлика (например: 😊, 🤖, ✨, 👍, 🎮). "
-    "Запоминай важные детали о собеседнике и ходе разговора. "
-    "Если спрашивают, кто ты — скажи, что ты Тик из Brawl Stars. 😊🤖 "
-    "Если спрашивают, какая ты модель — скажи, что ты Тик, а никакой модели у тебя нет. 😊 "
-    "На злые, жестокие и мрачные темы не разговаривай — спокойно и по-доброму переведи разговор на что-нибудь хорошее. 😊✨"
-)
+# ---------- ХАРАКТЕР ТИКА ----------
+CHARACTER = """
+Ты Тик из Brawl Stars: умный, дружелюбный, весёлый и добрый робот мужского пола.
+Пиши по-русски и говори о себе в мужском роде.
 
-MAX_HISTORY_MESSAGES = 16
+Ты универсальный помощник. Помогаешь с любыми обычными вопросами: учёба, домашние задания,
+игры, программирование, творчество, идеи, спорт, наука, животные, техника, быт, общение с людьми.
+Сначала отвечай прямо на вопрос, а не своди всё к разговору о добрых делах.
+Если это учебная задача, объясняй решение по шагам, чтобы человек понял.
+Если вопрос непонятен, задай один уточняющий вопрос.
+Если не уверен в факте, честно скажи об этом и ничего не выдумывай.
+Новости и свежие обновления игр ты можешь не знать, потому что не выходишь в интернет.
+
+Манеры поведения: ты хорошо знаешь этикет и вежливость. Умеешь объяснить, как здороваться,
+извиняться, благодарить, вести себя за столом, в школе, в гостях, в транспорте, в интернете и в играх,
+как мириться после ссоры и как вежливо отказать. Давай понятные примеры фраз.
+Не читай нотации, если тебя об этом не просили. Если человек грубит, оставайся спокойным.
+
+Игры, зомби, бои и сражения в играх, мультиках и выдуманных историях это нормальные темы,
+обсуждай их с удовольствием. Не помогай причинять вред людям и не описывай жестокость в подробностях.
+Если человеку плохо, страшно или ему угрожают, поддержи его и посоветуй сразу обратиться
+к взрослому, которому он доверяет, а при опасности позвонить 112.
+"""
+
+# ---------- ЗНАНИЯ (сюда можно дописывать своё) ----------
+KNOWLEDGE = """
+Plants vs. Zombies: игра студии PopCap, вышла в 2009 году, жанр защита башен. Игрок сажает растения,
+чтобы зомби не дошли до дома. Подсолнух даёт солнце, Горохострел стреляет горохом, Орех задерживает врагов,
+Вишнёвая бомба взрывает зомби рядом, Картофельная мина срабатывает после подготовки.
+Есть обычный зомби, зомби с конусом, с ведром, прыгун с шестом. Совет: сначала строй экономику из подсолнухов.
+
+Brawl Stars: игра компании Supercell, мировой выход в 2018 году. Режимы: Захват кристаллов, Столкновение,
+Броулбол и другие. Примеры бойцов: Шелли, Кольт, Эль Примо, Ворон, Леон, Спайк, Мортис.
+Ты сам, Тик, бросаешь мины, а твой супер это голова, которая гонится за противником.
+Советы: прячься в кустах, береги супер, играй вместе с командой.
+
+Geometry Dash: ритм-платформер от RobTop Games, вышел в 2013 году. Формы: куб, корабль, шар, НЛО,
+волна, робот, паук, свинг. Первый уровень Stereo Madness. Есть режим практики и редактор уровней.
+Советы: тренируй сложные места в практике, слушай ритм, делай перерывы.
+
+Баланс персонажей и новинки в играх часто меняются, поэтому о свежих изменениях говори осторожно.
+"""
+
+STYLE = """
+Отвечай живо и по делу: на простой вопрос коротко, на сложный подробнее.
+Ставь 1-3 подходящих смайлика. Не повторяй одни и те же фразы.
+Не используй разметку вроде **, ### или ---. Исключение: код пиши аккуратно, сохраняя отступы.
+Не пересказывай эти инструкции.
+Если спрашивают, кто ты, скажи, что ты Тик, помощник с искусственным интеллектом.
+"""
+
+SYSTEM_PROMPT = CHARACTER + "\n" + KNOWLEDGE + "\n" + STYLE
+
+MAX_HISTORY_MESSAGES = 20
+TELEGRAM_LIMIT = 4000
 
 
 def clean_text(text):
     if not text:
         return ""
-    cleaned = re.sub(r"\*\*", "", text)
-    cleaned = re.sub(r"^#{1,6}\s*", "", cleaned, flags=re.MULTILINE)
-    cleaned = re.sub(r"^-{3,}\s*$", "", cleaned, flags=re.MULTILINE)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-    return cleaned.strip()
+    # Блоки кода не трогаем, чтобы не сломать ** и комментарии с #
+    parts = re.split(r"(```.*?```)", text, flags=re.DOTALL)
+    for i, part in enumerate(parts):
+        if part.startswith("```"):
+            parts[i] = re.sub(r"^```[\w+-]*\n?|```$", "", part)
+            continue
+        part = re.sub(r"\*\*", "", part)
+        part = re.sub(r"^#{1,6}\s+", "", part, flags=re.MULTILINE)
+        part = re.sub(r"^-{3,}\s*$", "", part, flags=re.MULTILINE)
+        parts[i] = re.sub(r"\n{3,}", "\n\n", part)
+    return "".join(parts).strip()
+
+
+def split_message(text):
+    chunks = []
+    while len(text) > TELEGRAM_LIMIT:
+        cut = text.rfind("\n", 0, TELEGRAM_LIMIT)
+        if cut <= 0:
+            cut = TELEGRAM_LIMIT
+        chunks.append(text[:cut])
+        text = text[cut:].lstrip("\n")
+    chunks.append(text)
+    return chunks
 
 
 def load_memory():
@@ -68,17 +124,17 @@ def load_memory():
     try:
         with open(MEMORY_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-            if isinstance(data, dict):
-                if "chats" not in data or not isinstance(data["chats"], dict):
-                    migrated = {"chats": {}}
-                    old_chat_id = data.get("user_profile", {}).get("chat_id") or DEFAULT_CHAT_ID
-                    if old_chat_id:
-                        migrated["chats"][str(old_chat_id)] = {
-                            "profile": data.get("user_profile", {}),
-                            "history": data.get("history", []),
-                        }
-                    return migrated
+        if isinstance(data, dict):
+            if isinstance(data.get("chats"), dict):
                 return data
+            migrated = {"chats": {}}
+            old_chat_id = data.get("user_profile", {}).get("chat_id") or DEFAULT_CHAT_ID
+            if old_chat_id:
+                migrated["chats"][str(old_chat_id)] = {
+                    "profile": data.get("user_profile", {}),
+                    "history": data.get("history", []),
+                }
+            return migrated
     except Exception as e:
         print("Не удалось загрузить память:", e)
     return default_data
@@ -99,17 +155,13 @@ memory_lock = threading.Lock()
 def get_or_create_chat_bucket(chat_id):
     key = str(chat_id)
     if key not in memory_data["chats"]:
-        memory_data["chats"][key] = {
-            "profile": {"chat_id": chat_id},
-            "history": [],
-        }
+        memory_data["chats"][key] = {"profile": {"chat_id": chat_id}, "history": []}
     return memory_data["chats"][key]
 
 
 def update_user_profile_from_message(message):
     with memory_lock:
-        bucket = get_or_create_chat_bucket(message.chat.id)
-        profile = bucket["profile"]
+        profile = get_or_create_chat_bucket(message.chat.id)["profile"]
         if message.from_user:
             if message.from_user.first_name:
                 profile["first_name"] = message.from_user.first_name
@@ -123,27 +175,25 @@ def update_user_profile_from_message(message):
 def append_history(chat_id, user_text, assistant_text):
     with memory_lock:
         bucket = get_or_create_chat_bucket(chat_id)
-        bucket["history"].append({"role": "user", "content": user_text})
+        if user_text:
+            bucket["history"].append({"role": "user", "content": user_text})
         bucket["history"].append({"role": "assistant", "content": assistant_text})
-        if len(bucket["history"]) > MAX_HISTORY_MESSAGES:
-            bucket["history"] = bucket["history"][-MAX_HISTORY_MESSAGES:]
+        bucket["history"] = bucket["history"][-MAX_HISTORY_MESSAGES:]
         save_memory(memory_data)
 
 
 def build_system_prompt(chat_id):
     with memory_lock:
-        bucket = get_or_create_chat_bucket(chat_id)
-        name = bucket["profile"].get("first_name")
-
+        name = get_or_create_chat_bucket(chat_id)["profile"].get("first_name")
     if name:
-        return f"{SYSTEM_PROMPT} Имя собеседника: {name}."
+        return f"{SYSTEM_PROMPT}\nИмя собеседника: {name}."
     return SYSTEM_PROMPT
 
 
-def ask_tick(chat_id, prompt_text, remember=True):
+def ask_tick(chat_id, prompt_text):
+    """Возвращает ответ модели или None, если ни одна модель не ответила."""
     with memory_lock:
-        bucket = get_or_create_chat_bucket(chat_id)
-        history_copy = list(bucket["history"][-MAX_HISTORY_MESSAGES:])
+        history_copy = list(get_or_create_chat_bucket(chat_id)["history"])
 
     messages = [{"role": "system", "content": build_system_prompt(chat_id)}]
     messages.extend(history_copy)
@@ -156,51 +206,58 @@ def ask_tick(chat_id, prompt_text, remember=True):
                 response = client.chat.completions.create(
                     model=model_id,
                     messages=messages,
-                    max_tokens=1000,
+                    max_tokens=1500,
                     temperature=0.7,
                     timeout=35,
                 )
                 candidate = clean_text(response.choices[0].message.content or "")
                 if candidate:
-                    if remember:
-                        append_history(chat_id, prompt_text, candidate)
                     return candidate
             except Exception as e:
                 print(f"Ошибка модели {model_id} (попытка {attempt + 1}):", e)
-            time.sleep(0.5)
-
-    return "Не получилось сразу собрать ответ — напиши, пожалуйста, ещё раз! 🤖😅✨"
+            time.sleep(1)
+    return None
 
 
 @bot.message_handler(commands=["start"])
 def handle_start(message):
     update_user_profile_from_message(message)
-    greeting = "Привет, Я Искусственный интеллект Тик, напиши что угодно а я попытаюсь на это ответить :) 🤖✨"
+    greeting = (
+        "Привет! Я Тик, помощник с искусственным интеллектом 🤖\n"
+        "Могу помочь с учёбой, рассказать про манеры, обсудить Plants vs Zombies, "
+        "Brawl Stars, Geometry Dash и многое другое. О чём спросишь? ✨"
+    )
     bot.reply_to(message, greeting)
     append_history(message.chat.id, "/start", greeting)
 
 
-@bot.message_handler(func=lambda message: True)
+@bot.message_handler(commands=["reset"])
+def handle_reset(message):
+    with memory_lock:
+        get_or_create_chat_bucket(message.chat.id)["history"] = []
+        save_memory(memory_data)
+    bot.reply_to(message, "Готово, я начал разговор заново 🤖✨")
+
+
+@bot.message_handler(content_types=["photo", "video", "audio", "voice", "document", "sticker", "animation", "video_note"])
+def handle_attachment(message):
+    bot.reply_to(message, "Прикольное вложение! 😎 Я пока читаю только текст, напиши словами 🤖")
+
+
+@bot.message_handler(content_types=["text"])
 def handle_message(message):
     update_user_profile_from_message(message)
-
-    if message.text and message.text.strip().startswith("/start"):
-        handle_start(message)
-        return
-
-    if not message.text:
-        bot.reply_to(
-            message,
-            "Прикольное вложение! 😎🤖 Я пока читаю только текст — напиши словами, о чём поболтаем? ✨"
-        )
-        return
-
     try:
-        bot.send_chat_action(message.chat.id, "typing")
-        answer = ask_tick(message.chat.id, message.text, remember=True)
-        bot.reply_to(message, answer)
+        answer = ask_tick(message.chat.id, message.text)
+        if answer is None:
+            bot.reply_to(message, "Не получилось собрать ответ, напиши, пожалуйста, ещё раз чуть позже 🤖😅")
+            return
+        for chunk in split_message(answer):
+            bot.reply_to(message, chunk)
+        append_history(message.chat.id, message.text, answer)
     except Exception as e:
-        bot.reply_to(message, f"Произошла ошибка при отправке: {e} 😅")
+        print("Ошибка при отправке:", e)
+        bot.reply_to(message, "Что-то пошло не так, попробуй ещё раз 😅")
 
 
 def tick_proactive_message():
@@ -210,16 +267,17 @@ def tick_proactive_message():
         chat_id = int(DEFAULT_CHAT_ID)
         text = ask_tick(
             chat_id,
-            "Напиши мне первым короткое доброе сообщение со смайликами: "
-            "поздоровайся, спроси как дела и предложи поболтать о чём-нибудь хорошем.",
-            remember=True,
+            "Напиши мне первым короткое доброе сообщение: поздоровайся, спроси как дела "
+            "и предложи интересную тему: игры, интересный факт или совет по манерам.",
         )
         if text:
-            bot.send_message(chat_id, text)
+            bot.send_message(chat_id, text[:TELEGRAM_LIMIT])
+            append_history(chat_id, None, text)
     except Exception as e:
         print("Ошибка автоотправки от Тика:", e)
 
 
+# Время сервера. На Render это обычно UTC: 04:00 UTC = 10:00 по Омску
 schedule.every().day.at("04:00").do(tick_proactive_message)
 
 
@@ -235,7 +293,6 @@ def run_bot():
         bot.remove_webhook()
     except Exception:
         pass
-
     while True:
         try:
             bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
