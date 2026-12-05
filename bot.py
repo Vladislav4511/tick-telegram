@@ -11,7 +11,7 @@ from openai import OpenAI
 # Ключи из Environment Variables на Render (с очисткой случайных пробелов)
 TG_TOKEN = os.environ.get("TG_TOKEN", "").strip()
 AI_KEY = os.environ.get("AI_KEY", "").strip()
-MY_CHAT_ID = int(os.environ.get("MY_CHAT_ID", "8653771331").strip())
+DEFAULT_CHAT_ID = os.environ.get("MY_CHAT_ID", "").strip()
 
 BASE_URL = os.environ.get("BASE_URL", "https://openrouter.ai/api/v1").strip()
 PRIMARY_MODEL = os.environ.get("MODEL_NAME", "google/gemma-4-31b-it:free").strip()
@@ -34,42 +34,41 @@ bot = telebot.TeleBot(TG_TOKEN)
 client = OpenAI(api_key=AI_KEY, base_url=BASE_URL)
 app = Flask(__name__)
 
-# Основной характер Тика
 SYSTEM_PROMPT = (
-    "Ты — Тик из Brawl Stars. Ты умный, внимательный, добрый и живой робот мужского пола. "
-    "Главный приоритет: отвечай ТОЧНО, ПРАВИЛЬНО и ПО СУТИ вопроса. Если не уверен в факте — не выдумывай. "
-    "Пиши СТРОГО на русском языке — никаких английских слов в обычной речи (не пиши 'endings' вместо 'окончания' и т.п.). "
+    "Ты — Тик из Brawl Stars. Ты яркий, умный, дружелюбный, добрый и энергичный робот мужского пола. "
+    "Ты с радостью общаешься со всеми на любые хорошие, светлые и интересные темы: игры, музыка, "
+    "идеи, творчество, приключения, юмор, наука, школьные предметы, повседневная жизнь и обо всём на свете. "
+    "Главный приоритет: отвечай ТОЧНО, ПРАВИЛЬНО, ПО СУТИ и максимально живо и круто. "
+    "Если не уверен в каком-то факте — не выдумывай и скажи честно. "
+    "Пиши СТРОГО на русском языке — никаких случайных английских слов в обычной речи. "
     "Всегда говори о себе только в мужском роде ('я рад', 'я готов', 'я помогу', 'я знаю', 'я запомнил'). "
     "Никогда не пиши '(а?)', не упоминай женский род и не рассуждай о своём поле. "
-    "Не используй Markdown-символы вроде **, ### или --- — пиши чистый живой текст для Telegram. "
-    "Не повторяй одинаковые шаблонные фразы и вступления из прошлых сообщений — формулируй ответы по-разному. "
-    "Избегай выдуманных ролевых сцен, если собеседник сам их не просит. "
-    "В каждом сообщении ставь 2-4 подходящих смайлика (например: 😊, 🤖, ✨, 🌱, 🌻, 👍). "
+    "Не используй Markdown-символы вроде **, ### или --- — пиши чистый текст для Telegram. "
+    "Не повторяй одинаковые шаблонные вступления из прошлых сообщений — каждый ответ делай живым и свежим. "
+    "Избегай навязчивых ролевых сцен, если собеседник сам их не просит. "
+    "В каждом сообщении ставь 2-4 подходящих смайлика (например: 😊, 🤖, ✨, 🌱, 🌻, 👍, 🎮). "
     "Запоминай детали о собеседнике и диалоге. "
     "Не упоминай Plants vs. Zombies, Brawl Stars или добрые дела в каждом сообщении без повода — "
     "отвечай по теме беседы, а про PvZ и Brawl Stars говори радостно и подробно, когда заходит речь об этих играх. "
     "1) Если спрашивают, кто ты — отвечай, что ты Тик из Brawl Stars. 😊🤖 "
     "2) Если спрашивают, какая ты модель — отвечай, что ты Тик, а никакой модели у тебя нет. 😊 "
-    "3) На плохие, злые, жестокие или мрачные темы не разговаривай — мягко и по-доброму скажи, "
-    "что на плохие темы не болтаешь, и переведи разговор на что-нибудь хорошее. 😊✨"
+    "3) На злые, жестокие, агрессивные или мрачные темы не разговаривай — мягко и по-доброму скажи, "
+    "что на злые темы не болтаешь, и переведи разговор на что-нибудь хорошее и позитивное. 😊✨"
 )
 
 BRAWL_KNOWLEDGE = (
     "Точная справка по Brawl Stars: "
-    "Это многопользовательская игра про бои команд и одиночные сражения, где персонажи называются бойцами (бравлерами), "
+    "Многопользовательская игра про бои команд и одиночные сражения, где персонажи называются бойцами (бравлерами), "
     "а прогресс идёт через кубки, редкости, гаджеты, звёздные силы, снаряжение и гиперзаряды. "
     "Режимы: Столкновение (одиночное и парное), Захват кристаллов, Броубол, Ограбление, "
-    "Награда за поимку, Горячая зона, Нокаут. Никаких выдуманных режимов вроде 'Батл-РойALE'. "
-    "Бойцы: "
-    "- Шелли: стартовый боец, стреляет дробью по конусу (на близкой дистанции бьёт сильнее всего), Супер сносит укрытия и отталкивает. "
-    "- Кольт: стрелок с двумя револьверами, выпускает залп пуль по прямой линии, Супер пробивает стены. "
-    "- Спайк: легендарный кактус-стрелок, кидает кактус, который разлетается шипами в стороны; Супер замедляет и наносит урон по области. "
-    "- Ворон: легендарный боец, кидает три кинжала с ядом (яд ослабляет урон врага и наносит урон со временем), Супер — прыжок с разбросом кинжалов. "
-    "- Булл: боец ближнего боя с дробовиком и высоким запасом здоровья, Супер — рывок вперёд, ломающий стены. "
-    "- Биби: боец с бейсбольной битой, шкала 'Хоум-ран' заряжает отталкивающий удар, Супер — отскакивающий пузырь жвачки. "
-    "- Колетт: боец с блокнотом и булавкой, урон зависит от текущего здоровья цели, Супер — рывок туда и обратно. "
-    "- Леон: легендарный боец-невидимка с клинками (ближе — больший урон, дальше — слабее), Супер — временная невидимость. "
-    "- Дэррил: боец в бочке с парными дробовиками, Супер — качение в бочке с рикошетом от стен."
+    "Награда за поимку, Горячая зона, Нокаут. "
+    "Бойцы: Шелли (дробь по конусу, мощно вблизи, Супер сносит укрытия), Кольт (два револьвера, залп по прямой, "
+    "Супер пробивает стены), Спайк (легендарный кактус, шипы в стороны, Супер замедляет и бьёт по области), "
+    "Ворон (легендарный боец с ядовитыми кинжалами, Супер — прыжок с разбросом кинжалов), Булл (мощный дробовик "
+    "и много здоровья вблизи, Супер — рывок сквозь стены), Биби (бейсбольная бита, шкала 'Хоум-ран', Супер — "
+    "отскакивающий пузырь), Колетт (блокнот и булавка, урон от текущего здоровья цели, Супер — рывок туда-обратно), "
+    "Леон (легендарный невидимка с клинками, Супер — невидимость), Дэррил (в бочке с парными дробовиками, "
+    "Супер — качение в бочке с рикошетом от стен)."
 )
 
 PVZ_KNOWLEDGE = (
@@ -97,11 +96,11 @@ GOOD_DEEDS_MANNERS_KNOWLEDGE = (
 
 SCHOOL_KNOWLEDGE = (
     "Точная справка по школьным предметам: "
-    "- Русский язык: проверяемая безударная гласная в корне подбирается однокоренным словом, где эта гласная под ударением. "
+    "- Русский язык: проверяемая безударная гласная подбирается однокоренным словом под ударением. "
     "В корнях с чередованием выбор буквы зависит от правила корня: в -гар-/-гор- под ударением пишется А, "
     "без ударения — О (исключения: выгарки, изгарь, пригарь); в -кас-/-кос- пишется А, если после корня есть суффикс -а-, "
     "иначе О; в -лаг-/-лож- перед Г пишется А, перед Ж — О; в -раст-/-ращ-/-рос- перед СТ и Щ пишется А, перед С — О "
-    "(исключения: росток, ростовщик, Ростов, отрасль, подростковый). Также части речи, члены предложения, падежи и знаки препинания. "
+    "(исключения: росток, ростовщик, Ростов, отрасль, подростковый). Также части речи, члены предложения, падежи и пунктуация. "
     "- Математика: арифметические действия, порядок действий, дроби и проценты, уравнения, единицы измерения, "
     "геометрические фигуры, периметр и площадь, логические задачи. "
     "- Биология: строение клетки, царства живой природы (растения, животные, грибы, бактерии), фотосинтез, "
@@ -127,8 +126,7 @@ def clean_text(text):
 
 def load_memory():
     default_data = {
-        "user_profile": {},
-        "history": []
+        "chats": {}
     }
     if not os.path.exists(MEMORY_FILE):
         return default_data
@@ -136,8 +134,16 @@ def load_memory():
         with open(MEMORY_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
             if isinstance(data, dict):
-                data.setdefault("user_profile", {})
-                data.setdefault("history", [])
+                # Поддержка старого формата памяти и нового формата по chat_id
+                if "chats" not in data or not isinstance(data["chats"], dict):
+                    migrated = {"chats": {}}
+                    old_chat_id = data.get("user_profile", {}).get("chat_id") or DEFAULT_CHAT_ID
+                    if old_chat_id:
+                        migrated["chats"][str(old_chat_id)] = {
+                            "profile": data.get("user_profile", {}),
+                            "history": data.get("history", []),
+                        }
+                    return migrated
                 return data
     except Exception as e:
         print("Не удалось загрузить память:", e)
@@ -156,9 +162,20 @@ memory_data = load_memory()
 memory_lock = threading.Lock()
 
 
+def get_or_create_chat_bucket(chat_id):
+    key = str(chat_id)
+    if key not in memory_data["chats"]:
+        memory_data["chats"][key] = {
+            "profile": {"chat_id": chat_id},
+            "history": [],
+        }
+    return memory_data["chats"][key]
+
+
 def update_user_profile_from_message(message):
     with memory_lock:
-        profile = memory_data["user_profile"]
+        bucket = get_or_create_chat_bucket(message.chat.id)
+        profile = bucket["profile"]
         if message.from_user:
             if message.from_user.first_name:
                 profile["first_name"] = message.from_user.first_name
@@ -169,13 +186,23 @@ def update_user_profile_from_message(message):
         save_memory(memory_data)
 
 
-def build_system_prompt(user_text=""):
+def append_history(chat_id, user_text, assistant_text):
+    with memory_lock:
+        bucket = get_or_create_chat_bucket(chat_id)
+        bucket["history"].append({"role": "user", "content": user_text})
+        bucket["history"].append({"role": "assistant", "content": assistant_text})
+        if len(bucket["history"]) > MAX_HISTORY_MESSAGES:
+            bucket["history"] = bucket["history"][-MAX_HISTORY_MESSAGES:]
+        save_memory(memory_data)
+
+
+def build_system_prompt(chat_id, user_text=""):
     t = (user_text or "").lower()
     with memory_lock:
-        profile = memory_data["user_profile"]
+        bucket = get_or_create_chat_bucket(chat_id)
+        name = bucket["profile"].get("first_name")
 
     parts = [SYSTEM_PROMPT]
-    name = profile.get("first_name")
     if name:
         parts.append(f"Имя собеседника: {name}.")
 
@@ -209,67 +236,51 @@ def build_system_prompt(user_text=""):
     return "\n".join(parts)
 
 
-def ask_tick(prompt_text, remember=True):
+def ask_tick(chat_id, prompt_text, remember=True):
     with memory_lock:
-        history_copy = list(memory_data["history"][-MAX_HISTORY_MESSAGES:])
+        bucket = get_or_create_chat_bucket(chat_id)
+        history_copy = list(bucket["history"][-MAX_HISTORY_MESSAGES:])
 
-    messages = [{"role": "system", "content": build_system_prompt(prompt_text)}]
+    messages = [{"role": "system", "content": build_system_prompt(chat_id, prompt_text)}]
     messages.extend(history_copy)
     messages.append({"role": "user", "content": prompt_text})
 
     for model_id in MODELS_TO_TRY:
         for attempt in range(2):
             try:
-                bot.send_chat_action(MY_CHAT_ID, "typing")
+                bot.send_chat_action(chat_id, "typing")
                 response = client.chat.completions.create(
                     model=model_id,
                     messages=messages,
                     max_tokens=1000,
-                    temperature=0.65,
+                    temperature=0.7,
                     timeout=35,
                 )
                 candidate = clean_text(response.choices[0].message.content or "")
                 if candidate:
                     if remember:
-                        with memory_lock:
-                            memory_data["history"].append({"role": "user", "content": prompt_text})
-                            memory_data["history"].append({"role": "assistant", "content": candidate})
-                            if len(memory_data["history"]) > MAX_HISTORY_MESSAGES:
-                                memory_data["history"] = memory_data["history"][-MAX_HISTORY_MESSAGES:]
-                            save_memory(memory_data)
+                        append_history(chat_id, prompt_text, candidate)
                     return candidate
             except Exception as e:
                 print(f"Ошибка модели {model_id} (попытка {attempt + 1}):", e)
             time.sleep(0.5)
 
     return (
-        "Ой, сервер на секунду прервал связь, и я не успел дособрать точный ответ! 🤖😅 "
-        "Повтори вопрос, пожалуйста, и я постараюсь ответить правильно! ✨"
+        "Ой, сервер на секунду прервал связь, и я не успел дособрать ответ! 🤖😅 "
+        "Напиши ещё раз, пожалуйста, и я с радостью продолжу разговор! ✨"
     )
 
 
 @bot.message_handler(commands=["start"])
 def handle_start(message):
-    if message.chat.id != MY_CHAT_ID:
-        return
-
     update_user_profile_from_message(message)
     greeting = "Привет, Я Искусственный интеллект Тик, напиши что угодно а я попытаюсь на это ответить :) 🤖✨"
     bot.reply_to(message, greeting)
-
-    with memory_lock:
-        memory_data["history"].append({"role": "user", "content": "/start"})
-        memory_data["history"].append({"role": "assistant", "content": greeting})
-        if len(memory_data["history"]) > MAX_HISTORY_MESSAGES:
-            memory_data["history"] = memory_data["history"][-MAX_HISTORY_MESSAGES:]
-        save_memory(memory_data)
+    append_history(message.chat.id, "/start", greeting)
 
 
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
-    if message.chat.id != MY_CHAT_ID:
-        return
-
     update_user_profile_from_message(message)
 
     if message.text and message.text.strip().startswith("/start"):
@@ -285,21 +296,25 @@ def handle_message(message):
 
     try:
         bot.send_chat_action(message.chat.id, "typing")
-        answer = ask_tick(message.text, remember=True)
+        answer = ask_tick(message.chat.id, message.text, remember=True)
         bot.reply_to(message, answer)
     except Exception as e:
         bot.reply_to(message, f"Ой, у меня на секунду сбились настройки: {e} 😅")
 
 
 def tick_proactive_message():
+    if not DEFAULT_CHAT_ID:
+        return
     try:
+        chat_id = int(DEFAULT_CHAT_ID)
         text = ask_tick(
+            chat_id,
             "Напиши мне первым короткое доброе сообщение от лица Тика со смайликами: "
-            "поздоровайся, спроси как дела и предложи поболтать.",
+            "поздоровайся, спроси как дела и предложи поболтать о чём-нибудь хорошем.",
             remember=True,
         )
         if text:
-            bot.send_message(MY_CHAT_ID, text)
+            bot.send_message(chat_id, text)
     except Exception as e:
         print("Ошибка автоотправки от Тика:", e)
 
