@@ -76,7 +76,7 @@ SYSTEM_PROMPT = f"""
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = Groq(api_key=GROQ_API_KEY)
 
-# История сообщений по каждому chat_id
+# Текстовая история по каждому chat_id (только строки, чтобы текстовая модель не падала)
 histories = {}
 
 EMOJI_NUMBERS = {
@@ -119,14 +119,14 @@ def clean_telegram_text(text: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text
 
-def append_history(chat_id: int, role: str, content):
+def append_text_history(chat_id: int, role: str, text_content: str):
     if chat_id not in histories:
         histories[chat_id] = []
-    histories[chat_id].append({"role": role, "content": content})
+    histories[chat_id].append({"role": role, "content": str(text_content)})
     histories[chat_id] = histories[chat_id][-16:]
 
 def get_reply(chat_id: int, user_text: str) -> str:
-    append_history(chat_id, "user", user_text)
+    append_text_history(chat_id, "user", user_text)
     messages = [{"role": "system", "content": SYSTEM_PROMPT}] + histories[chat_id]
 
     completion = client.chat.completions.create(
@@ -136,19 +136,28 @@ def get_reply(chat_id: int, user_text: str) -> str:
     )
     raw_answer = completion.choices[0].message.content or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨"
     answer = clean_telegram_text(raw_answer)
-    append_history(chat_id, "assistant", answer)
+    append_text_history(chat_id, "assistant", answer)
     return answer
 
 def get_vision_reply(chat_id: int, image_b64: str, prompt_text: str) -> str:
-    user_content = [
-        {"type": "text", "text": prompt_text},
-        {
-            "type": "image_url",
-            "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
-        },
+    # Берём последние пару текстовых сообщений для контекста (только строки)
+    context_msgs = [
+        msg for msg in histories.get(chat_id, [])[-4:]
+        if isinstance(msg.get("content"), str)
     ]
-    append_history(chat_id, "user", user_content)
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + histories[chat_id]
+
+    vision_user_message = {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": prompt_text},
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
+            },
+        ],
+    }
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + context_msgs + [vision_user_message]
 
     completion = client.chat.completions.create(
         model=VISION_MODEL_NAME,
@@ -157,7 +166,10 @@ def get_vision_reply(chat_id: int, image_b64: str, prompt_text: str) -> str:
     )
     raw_answer = completion.choices[0].message.content or "Хм, картинку посмотрел, но немного задумался 😅 Скинь ещё раз или уточни вопрос! ✨"
     answer = clean_telegram_text(raw_answer)
-    append_history(chat_id, "assistant", answer)
+
+    # В общую историю сохраняем текстовое описание, чтобы текстовая модель дальше работала без ошибок
+    append_text_history(chat_id, "user", f"[Картинка: {prompt_text}]")
+    append_text_history(chat_id, "assistant", answer)
     return answer
 
 @bot.message_handler(commands=["start"])
