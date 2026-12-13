@@ -73,6 +73,12 @@ SYSTEM_PROMPT = f"""
 {KNOWLEDGE}
 """
 
+VISION_SYSTEM_PROMPT = """
+Ты — добрый, весёлый и позитивный друг по имени Тик в Telegram.
+Отвечай кратко, тепло и понятно на русском языке (если не попросили французский, английский, украинский или китайский), добавляй смайлики 😊✨💛🥕, не используй **, * и ###.
+Опиши картинку точно и по делу, не придумывай лишнего.
+"""
+
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = Groq(api_key=GROQ_API_KEY)
 
@@ -133,6 +139,7 @@ def get_reply(chat_id: int, user_text: str) -> str:
         model=TEXT_MODEL_NAME,
         messages=messages,
         temperature=0.45,
+        max_tokens=900,
     )
     raw_answer = completion.choices[0].message.content or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨"
     answer = clean_telegram_text(raw_answer)
@@ -140,12 +147,6 @@ def get_reply(chat_id: int, user_text: str) -> str:
     return answer
 
 def get_vision_reply(chat_id: int, image_b64: str, prompt_text: str) -> str:
-    # Берём последние пару текстовых сообщений для контекста (только строки)
-    context_msgs = [
-        msg for msg in histories.get(chat_id, [])[-4:]
-        if isinstance(msg.get("content"), str)
-    ]
-
     vision_user_message = {
         "role": "user",
         "content": [
@@ -157,17 +158,20 @@ def get_vision_reply(chat_id: int, image_b64: str, prompt_text: str) -> str:
         ],
     }
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + context_msgs + [vision_user_message]
+    messages = [
+        {"role": "system", "content": VISION_SYSTEM_PROMPT},
+        vision_user_message,
+    ]
 
     completion = client.chat.completions.create(
         model=VISION_MODEL_NAME,
         messages=messages,
         temperature=0.45,
+        max_tokens=450,
     )
     raw_answer = completion.choices[0].message.content or "Хм, картинку посмотрел, но немного задумался 😅 Скинь ещё раз или уточни вопрос! ✨"
     answer = clean_telegram_text(raw_answer)
 
-    # В общую историю сохраняем текстовое описание, чтобы текстовая модель дальше работала без ошибок
     append_text_history(chat_id, "user", f"[Картинка: {prompt_text}]")
     append_text_history(chat_id, "assistant", answer)
     return answer
@@ -189,13 +193,20 @@ def handle_photo(message):
         prompt_text = (message.caption or "").strip()
         if not prompt_text:
             prompt_text = (
-                "Посмотри внимательно на эту картинку и расскажи подробно, что ты на ней видишь и о чём она."
+                "Посмотри на картинку и кратко, но понятно расскажи, что на ней изображено."
             )
 
         reply = get_vision_reply(message.chat.id, image_b64, prompt_text)
         bot.reply_to(message, reply)
     except Exception as e:
-        bot.reply_to(message, f"Ошибка при анализе картинки: {e}")
+        err_text = str(e)
+        if "429" in err_text or "rate_limit" in err_text:
+            bot.reply_to(
+                message,
+                "Ой, я посмотрел слишком много картинок за минуту и немного запыхался 😅 Подожди полминутки и скинь фото ещё раз! ✨😊",
+            )
+        else:
+            bot.reply_to(message, f"Ошибка при анализе картинки: {e}")
 
 @bot.message_handler(func=lambda m: bool(m.text))
 def talk(message):
