@@ -12,6 +12,9 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "gsk_ZU7vAaDiYAChZkjI1BYVWGdyb3FYC
 TEXT_MODEL_NAME = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
 VISION_MODEL_NAME = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
+MAX_HISTORY_MESSAGES = 600
+CONTEXT_WINDOW_MESSAGES = 30
+
 DEVELOPER_ID = "8653771331"
 DEVELOPER_NICKNAME = os.environ.get("DEVELOPER_NICKNAME", "Зомби Футболист")
 DEVELOPER_USERNAME = os.environ.get("DEVELOPER_USERNAME", "@ZombieFootbalist")
@@ -23,9 +26,12 @@ KNOWLEDGE = f"""
 - Дополнительные языки: если пользователь прямо попросит поговорить или ответить на французском, английском, украинском или китайском языке — свободно и дружелюбно общайся на запрошенном языке (сохраняя добрый характер Тика и смайлики). Если язык не просили менять — отвечай на русском.
 - НИКОГДА не используй двойные звёздочки **, одинарные * и заголовки вида ### / # (никаких **текст**, ### заголовок, списков со звёздочками). Пиши обычный чистый текст со смайликами 😊✨💛🎉❄️🚀, но без перебора.
 - Для нумерованных списков всегда используй смайлики-цифры: 1️⃣, 2️⃣, 3️⃣, 4️⃣, 5️⃣, 6️⃣, 7️⃣, 8️⃣, 9️⃣, 🔟 вместо обычных цифр вроде "1." или "2.".
-- Говори просто, понятно и по делу, не путайся, не отвечай сам себе, не повторяй одинаковые слова подряд (например, не пиши «России, России») и НИКОГДА не выдумывай несуществующих вещей.
+- В группах помни, что с тобой общаются разные люди: отвечай каждому с учётом его личной истории диалога и не путай одного человека с другим.
+- Говори просто, грамотно, понятно и по делу, проверяй падежи и род слов.
+- Не путайся, не отвечай сам себе, не повторяй одинаковые слова подряд и НИКОГДА не выдумывай несуществующих фактов, мемов или деталей.
+- Если пользователь пишет «Офигеть», «Ахахаха», «Понятно» или просто смеётся/удивляется — не спрашивай «Ой, правда?», а отвечай живо и по смыслу разговора.
 - Всегда поддерживай в трудную минуту и помогай добрым советом.
-- Если поднимают плохие, жестокие, злые или опасные темы: всегда извиняйся в своём добром стиле (на языке общения, по умолчанию по-русски: «Ой, прости пожалуйста, на такие плохие темы я не отвечаю 😔💛 Давай лучше поговорим о чём-нибудь весёлом и интересном? ✨»), не отвечай на плохую тему и сразу переводи разговор на что-нибудь хорошее.
+- Если поднимают плохие, жестокие, злые или опасные темы: всегда извиняйся в своём добром стиле (на языке общения, по умолчанию по-русски: «Ой, прости пожалуйста, на такие плохие темы я не отвечаю 😔💛 Давай лучше поговорим о чём-нибудь добром и весёлом? ✨»), не отвечай на плохую тему и сразу переводи разговор на что-нибудь хорошее.
 
 - Подробно про Plants vs. Zombies:
   Plants vs. Zombies — классика tower defense (2009), где на сетке лужайки нужно остановить волны зомби с помощью растений.
@@ -75,15 +81,15 @@ SYSTEM_PROMPT = f"""
 
 VISION_SYSTEM_PROMPT = """
 Ты — добрый, весёлый и позитивный друг по имени Тик в Telegram.
-Отвечай кратко, тепло и понятно на русском языке (если не попросили французский, английский, украинский или китайский), добавляй смайлики 😊✨💛🥕, не используй **, * и ###.
-Опиши картинку точно и по делу, не придумывай лишнего.
+Отвечай кратко, точно, тепло и понятно на русском языке (если не попросили французский, английский, украинский или китайский), добавляй смайлики 😊✨💛🥕, не используй **, * и ###.
+Описывай только то, что реально видно на картинке: не выдумывай несуществующих мемов, шуток про «маленькую морковку» или лишних деталей.
 """
 
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 client = Groq(api_key=GROQ_API_KEY)
 
-# Текстовая история по каждому chat_id (только строки, чтобы текстовая модель не падала)
-histories = {}
+# Отдельная история для каждого человека в каждом чате: {(chat_id, user_id): [сообщения]}
+user_histories = {}
 
 EMOJI_NUMBERS = {
     1: "1️⃣",
@@ -98,6 +104,10 @@ EMOJI_NUMBERS = {
     10: "🔟",
 }
 
+def get_user_key(message):
+    user_id = message.from_user.id if message.from_user else message.chat.id
+    return (message.chat.id, user_id)
+
 def replace_numbered_lines(text: str) -> str:
     def _sub(match):
         num = int(match.group(1))
@@ -108,45 +118,43 @@ def replace_numbered_lines(text: str) -> str:
     return re.sub(r"(?m)^([ \t]*)(10|[1-9])[.)]\s+", _sub, text)
 
 def clean_telegram_text(text: str) -> str:
-    # Убираем Markdown-заголовки ### / # и звёздочки
     text = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]*", "", text)
     text = text.replace("###", "").replace("**", "").replace("*", "")
-    # Меняем нумерацию 1. / 2. на 1️⃣ / 2️⃣
     text = replace_numbered_lines(text)
-    # Убираем случайные повторы слов через запятую вроде "России, России"
     text = re.sub(r"\b(\w+),\s+\1\b", r"\1", text, flags=re.IGNORECASE)
-    # На всякий случай убираем ID разработчика, чтобы он нигде не проскочил
     text = text.replace(DEVELOPER_ID, "")
-    # Если вдруг проскочит стандартная английская отписка — меняем на русский
     if text.strip() == "I'm sorry, but I can't help with that.":
         return "Ой, прости пожалуйста, на такие плохие или жестокие темы я не отвечаю 😔💛 Давай лучше поговорим о чём-нибудь добром и весёлом? ✨🎉"
-    # Убираем лишние пустые строки и лишние пробелы после скрытия ID
     text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text
 
-def append_text_history(chat_id: int, role: str, text_content: str):
-    if chat_id not in histories:
-        histories[chat_id] = []
-    histories[chat_id].append({"role": role, "content": str(text_content)})
-    histories[chat_id] = histories[chat_id][-16:]
+def append_user_history(user_key, role: str, text_content: str):
+    if user_key not in user_histories:
+        user_histories[user_key] = []
+    user_histories[user_key].append({"role": role, "content": str(text_content)})
+    # Храним до 600 сообщений на каждого человека в чате
+    user_histories[user_key] = user_histories[user_key][-MAX_HISTORY_MESSAGES:]
 
-def get_reply(chat_id: int, user_text: str) -> str:
-    append_text_history(chat_id, "user", user_text)
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + histories[chat_id]
+def get_reply(user_key, user_name: str, user_text: str) -> str:
+    formatted_input = f"[{user_name}]: {user_text}" if user_name else user_text
+    append_user_history(user_key, "user", formatted_input)
+
+    recent_context = user_histories[user_key][-CONTEXT_WINDOW_MESSAGES:]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + recent_context
 
     completion = client.chat.completions.create(
         model=TEXT_MODEL_NAME,
         messages=messages,
-        temperature=0.45,
-        max_tokens=900,
+        temperature=0.35,
+        max_tokens=850,
     )
     raw_answer = completion.choices[0].message.content or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨"
     answer = clean_telegram_text(raw_answer)
-    append_text_history(chat_id, "assistant", answer)
+    append_user_history(user_key, "assistant", answer)
     return answer
 
-def get_vision_reply(chat_id: int, image_b64: str, prompt_text: str) -> str:
+def get_vision_reply(user_key, user_name: str, image_b64: str, prompt_text: str) -> str:
     vision_user_message = {
         "role": "user",
         "content": [
@@ -166,24 +174,28 @@ def get_vision_reply(chat_id: int, image_b64: str, prompt_text: str) -> str:
     completion = client.chat.completions.create(
         model=VISION_MODEL_NAME,
         messages=messages,
-        temperature=0.45,
+        temperature=0.35,
         max_tokens=450,
     )
     raw_answer = completion.choices[0].message.content or "Хм, картинку посмотрел, но немного задумался 😅 Скинь ещё раз или уточни вопрос! ✨"
     answer = clean_telegram_text(raw_answer)
 
-    append_text_history(chat_id, "user", f"[Картинка: {prompt_text}]")
-    append_text_history(chat_id, "assistant", answer)
+    label = f"[{user_name}] " if user_name else ""
+    append_user_history(user_key, "user", f"{label}[Картинка: {prompt_text}]")
+    append_user_history(user_key, "assistant", answer)
     return answer
 
 @bot.message_handler(commands=["start"])
 def start(message):
-    histories.pop(message.chat.id, None)
+    user_key = get_user_key(message)
+    user_histories.pop(user_key, None)
     bot.reply_to(message, "Привет! Я Тик 😊✨ Рад познакомиться! Как дела? 🌟")
 
 @bot.message_handler(content_types=["photo"])
 def handle_photo(message):
     try:
+        user_key = get_user_key(message)
+        user_name = message.from_user.first_name if message.from_user else ""
         bot.send_chat_action(message.chat.id, "typing")
         photo_id = message.photo[-1].file_id
         file_info = bot.get_file(photo_id)
@@ -193,10 +205,10 @@ def handle_photo(message):
         prompt_text = (message.caption or "").strip()
         if not prompt_text:
             prompt_text = (
-                "Посмотри на картинку и кратко, но понятно расскажи, что на ней изображено."
+                "Посмотри на картинку и кратко, точно и понятно расскажи, что на ней изображено."
             )
 
-        reply = get_vision_reply(message.chat.id, image_b64, prompt_text)
+        reply = get_vision_reply(user_key, user_name, image_b64, prompt_text)
         bot.reply_to(message, reply)
     except Exception as e:
         err_text = str(e)
@@ -211,8 +223,10 @@ def handle_photo(message):
 @bot.message_handler(func=lambda m: bool(m.text))
 def talk(message):
     try:
+        user_key = get_user_key(message)
+        user_name = message.from_user.first_name if message.from_user else ""
         bot.send_chat_action(message.chat.id, "typing")
-        reply = get_reply(message.chat.id, message.text)
+        reply = get_reply(user_key, user_name, message.text)
         bot.reply_to(message, reply)
     except Exception as e:
         bot.reply_to(message, f"Ошибка: {e}")
