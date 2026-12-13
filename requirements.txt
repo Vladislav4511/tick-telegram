@@ -1,4 +1,3 @@
 pyTelegramBotAPI
-openai
+google-genai
 flask
-schedule
