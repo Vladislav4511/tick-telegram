@@ -2,14 +2,13 @@ import os
 import threading
 from flask import Flask
 import telebot
-from google import genai
-from google.genai import types
+from groq import Groq
 
 # --- НАСТРОЙКИ ---
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "8655435887:AAEGqVLfZjUxtmbHSxOcy2WydVQbm1s-oIA")
-AI_API_KEY = os.environ.get("AI_API_KEY", "AQ.Ab8RN6L5ZOWQOzZUjcOpvVl3ucptCE-ppM10o1igrJVsrn827w")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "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")
 
-# СЮДА ПИШЕМ ВСЁ, ЧТО ТИК ДОЛЖЕН ЗНАТЬ (мы будем пополнять этот блок)
+# СЮДА ПИШЕМ ВСЁ, ЧТО ТИК ДОЛЖЕН ЗНАТЬ (будем пополнять этот блок)
 KNOWLEDGE = """
 - Тебя зовут Тик.
 - Ты добрый, весёлый, позитивный и общительный друг.
@@ -18,38 +17,47 @@ KNOWLEDGE = """
 - Если поднимают плохие, жестокие или опасные темы: мягко извиняйся, не отвечай на плохую тему и переведи разговор на что-нибудь хорошее и весёлое.
 """
 
-SYSTEM_INSTRUCTION = f"""
+SYSTEM_PROMPT = f"""
 Ты — ИИ-собеседник в Telegram. Следуй правилам и знаниям ниже:
 {KNOWLEDGE}
 """
 
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
-client = genai.Client(api_key=AI_API_KEY)
-chats = {}
+client = Groq(api_key=GROQ_API_KEY)
 
-def get_chat(chat_id):
-    if chat_id not in chats:
-        chats[chat_id] = client.chats.create(
-            model="gemini-2.5-flash",
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_INSTRUCTION,
-                temperature=0.8,
-            ),
-        )
-    return chats[chat_id]
+# История сообщений по каждому chat_id
+histories = {}
+
+def get_reply(chat_id: int, user_text: str) -> str:
+    if chat_id not in histories:
+        histories[chat_id] = []
+
+    histories[chat_id].append({"role": "user", "content": user_text})
+    # Держим последние 20 сообщений, чтобы контекст не раздувался
+    recent_history = histories[chat_id][-20:]
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + recent_history
+
+    completion = client.chat.completions.create(
+        model="llama-3.3-70b-versatile",
+        messages=messages,
+        temperature=0.8,
+    )
+    answer = completion.choices[0].message.content or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨"
+    histories[chat_id].append({"role": "assistant", "content": answer})
+    return answer
 
 @bot.message_handler(commands=["start"])
 def start(message):
-    chats.pop(message.chat.id, None)
+    histories.pop(message.chat.id, None)
     bot.reply_to(message, "Привет! Я Тик 😊✨ Рад познакомиться! Как дела? 🌟")
 
 @bot.message_handler(func=lambda m: bool(m.text))
 def talk(message):
     try:
         bot.send_chat_action(message.chat.id, "typing")
-        session = get_chat(message.chat.id)
-        reply = session.send_message(message.text)
-        bot.reply_to(message, reply.text or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨")
+        reply = get_reply(message.chat.id, message.text)
+        bot.reply_to(message, reply)
     except Exception as e:
         bot.reply_to(message, f"Ошибка: {e}")
 
@@ -66,5 +74,5 @@ def run_web():
 
 if __name__ == "__main__":
     threading.Thread(target=run_web, daemon=True).start()
-    print("Тик запущен!")
+    print("Тик запущен на Groq!")
     bot.infinity_polling(none_stop=True)
