@@ -7,6 +7,7 @@ from groq import Groq
 # --- НАСТРОЙКИ ---
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "8655435887:AAEGqVLfZjUxtmbHSxOcy2WydVQbm1s-oIA")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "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")
+MODEL_NAME = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
 
 # СЮДА ПИШЕМ ВСЁ, ЧТО ТИК ДОЛЖЕН ЗНАТЬ (будем пополнять этот блок)
 KNOWLEDGE = """
@@ -33,13 +34,12 @@ def get_reply(chat_id: int, user_text: str) -> str:
         histories[chat_id] = []
 
     histories[chat_id].append({"role": "user", "content": user_text})
-    # Держим последние 20 сообщений, чтобы контекст не раздувался
     recent_history = histories[chat_id][-20:]
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}] + recent_history
 
     completion = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model=MODEL_NAME,
         messages=messages,
         temperature=0.8,
     )
