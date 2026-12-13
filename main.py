@@ -7,7 +7,7 @@ from google.genai import types
 
 # --- НАСТРОЙКИ ---
 TELEGRAM_TOKEN = os.environ.get("TELEGRAM_TOKEN", "8655435887:AAEGqVLfZjUxtmbHSxOcy2WydVQbm1s-oIA")
-AI_API_KEY = os.environ.get("AI_API_KEY", "AQ.Ab8RN6KvV2aOJRgWWn_isdw853OP6n_vuXFTeevv12tCxWV6AQ")
+AI_API_KEY = os.environ.get("AI_API_KEY", "AQ.Ab8RN6L5ZOWQOzZUjcOpvVl3ucptCE-ppM10o1igrJVsrn827w")
 
 # СЮДА ПИШЕМ ВСЁ, ЧТО ТИК ДОЛЖЕН ЗНАТЬ (мы будем пополнять этот блок)
 KNOWLEDGE = """
@@ -50,8 +50,8 @@ def talk(message):
         session = get_chat(message.chat.id)
         reply = session.send_message(message.text)
         bot.reply_to(message, reply.text or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨")
-    except Exception:
-        bot.reply_to(message, "Ой, небольшая ошибка 🛠️ Попробуй ещё раз чуть позже! 😊")
+    except Exception as e:
+        bot.reply_to(message, f"Ошибка: {e}")
 
 # --- МИНИ-СЕРВЕР ДЛЯ RENDER ---
 app = Flask(__name__)
