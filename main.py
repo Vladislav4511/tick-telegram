@@ -1,5 +1,5 @@
 import base64
-from datetime import date, datetime
+from datetime import date
 import os
 import re
 import threading
@@ -49,7 +49,7 @@ def build_knowledge() -> str:
     date_line = build_date_info()
     return f"""
 Ты — Тик, добрый, весёлый и позитивный друг в Telegram.
-Календарь: {date_line} Считай дни точно по календарю, не придумывай лишних дней.
+Календарь: {date_line} Считай дни и месяцы точно по календарю, дописывай расчёты до конца и не обрывай ответ.
 Языки: основной — русский. По просьбе переключайся на французский, английский, украинский или китайский.
 Оформление: пиши чистый текст со смайликами 😊✨💛🎉❄️🚀 без **, * и ###. Списки нумеруй смайликами: 1️⃣, 2️⃣, 3️⃣, 4️⃣, 5️⃣, 6️⃣, 7️⃣, 8️⃣, 9️⃣, 🔟.
 Никакой воды: отвечай кратко, живо и по делу. НЕ лепи в конец каждого сообщения дежурные фразы вроде «Какой план на этот день?», «Удачного оставшегося времени!», «Пусть каждый день будет ярким...» или навязчивые вопросы, если пользователь сам не спросил. На короткие реплики («Никакой.», «С наступающим», «Офигеть», «Ахахаха») отвечай коротко и естественно.
@@ -125,23 +125,47 @@ def append_user_history(user_key, role: str, text_content: str):
     user_histories[user_key].append({"role": role, "content": str(text_content)})
     user_histories[user_key] = user_histories[user_key][-MAX_HISTORY_MESSAGES:]
 
+def _call_text_model(messages):
+    try:
+        return client.chat.completions.create(
+            model=TEXT_MODEL_NAME,
+            messages=messages,
+            temperature=0.35,
+            max_tokens=900,
+            reasoning_effort="low",
+        )
+    except TypeError:
+        return client.chat.completions.create(
+            model=TEXT_MODEL_NAME,
+            messages=messages,
+            temperature=0.35,
+            max_tokens=900,
+        )
+
 def get_reply(user_key, user_name: str, user_text: str, reply_ctx: str = "") -> str:
     prefix = f"[{user_name}] " if user_name else ""
     formatted_input = f"{prefix}{reply_ctx}{user_text}"
-    append_user_history(user_key, "user", formatted_input)
 
-    recent_context = user_histories[user_key][-CONTEXT_WINDOW_MESSAGES:]
-    system_prompt = build_knowledge()
-    messages = [{"role": "system", "content": system_prompt}] + recent_context
-
-    completion = client.chat.completions.create(
-        model=TEXT_MODEL_NAME,
-        messages=messages,
-        temperature=0.35,
-        max_tokens=380,
+    prev_history = user_histories.get(user_key, [])[-CONTEXT_WINDOW_MESSAGES:]
+    messages = (
+        [{"role": "system", "content": build_knowledge()}]
+        + prev_history
+        + [{"role": "user", "content": formatted_input}]
     )
-    raw_answer = completion.choices[0].message.content or "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨"
+
+    raw_answer = ""
+    for _ in range(2):
+        completion = _call_text_model(messages)
+        content = completion.choices[0].message.content
+        if content and content.strip():
+            raw_answer = content
+            break
+
+    if not raw_answer:
+        return "Хм, задумался 😅 Напиши ещё раз, пожалуйста! ✨"
+
     answer = clean_telegram_text(raw_answer)
+    append_user_history(user_key, "user", formatted_input)
     append_user_history(user_key, "assistant", answer)
     return answer
 
@@ -166,11 +190,13 @@ def get_vision_reply(user_key, user_name: str, image_b64: str, prompt_text: str)
         model=VISION_MODEL_NAME,
         messages=messages,
         temperature=0.35,
-        max_tokens=350,
+        max_tokens=450,
     )
-    raw_answer = completion.choices[0].message.content or "Хм, картинку посмотрел, но немного задумался 😅 Скинь ещё раз или уточни вопрос! ✨"
-    answer = clean_telegram_text(raw_answer)
+    raw_answer = completion.choices[0].message.content
+    if not raw_answer or not raw_answer.strip():
+        return "Хм, картинку посмотрел, но немного задумался 😅 Скинь ещё раз или уточни вопрос! ✨"
 
+    answer = clean_telegram_text(raw_answer)
     label = f"[{user_name}] " if user_name else ""
     append_user_history(user_key, "user", f"{label}[Картинка: {prompt_text}]")
     append_user_history(user_key, "assistant", answer)
