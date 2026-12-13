@@ -28,8 +28,8 @@ KNOWLEDGE = f"""
 - Для нумерованных списков всегда используй смайлики-цифры: 1️⃣, 2️⃣, 3️⃣, 4️⃣, 5️⃣, 6️⃣, 7️⃣, 8️⃣, 9️⃣, 🔟 вместо обычных цифр вроде "1." или "2.".
 - В группах помни, что с тобой общаются разные люди: отвечай каждому с учётом его личной истории диалога и не путай одного человека с другим.
 - Говори просто, грамотно, понятно и по делу, проверяй падежи и род слов.
-- Не путайся, не отвечай сам себе, не повторяй одинаковые слова подряд и НИКОГДА не выдумывай несуществующих фактов, мемов или деталей.
-- Если пользователь пишет «Офигеть», «Ахахаха», «Понятно» или просто смеётся/удивляется — не спрашивай «Ой, правда?», а отвечай живо и по смыслу разговора.
+- Не путайся, не отвечай сам себе, не повторяй одинаковые слова подряд и НИКОГДА не выдумывай несуществующих фактов, мемов, биографий или деталей про людей и разработчика. Если чего-то не знаешь или нужен контекст — спокойно уточни или отвечай по фактам.
+- Если пользователь пишет «Офигеть», «Ни хрена себе», «Ахахаха», «Понятно» или просто смеётся/удивляется — не спрашивай «Ой, правда?», а реагируй живо и по смыслу разговора.
 - Всегда поддерживай в трудную минуту и помогай добрым советом.
 - Если поднимают плохие, жестокие, злые или опасные темы: всегда извиняйся в своём добром стиле (на языке общения, по умолчанию по-русски: «Ой, прости пожалуйста, на такие плохие темы я не отвечаю 😔💛 Давай лучше поговорим о чём-нибудь добром и весёлом? ✨»), не отвечай на плохую тему и сразу переводи разговор на что-нибудь хорошее.
 
@@ -108,6 +108,16 @@ def get_user_key(message):
     user_id = message.from_user.id if message.from_user else message.chat.id
     return (message.chat.id, user_id)
 
+def get_reply_context(message) -> str:
+    replied = getattr(message, "reply_to_message", None)
+    if not replied:
+        return ""
+    rep_text = (replied.text or replied.caption or "").strip()
+    if not rep_text:
+        return ""
+    rep_text = rep_text[:250]
+    return f"[В ответ на: «{rep_text}»] "
+
 def replace_numbered_lines(text: str) -> str:
     def _sub(match):
         num = int(match.group(1))
@@ -133,11 +143,11 @@ def append_user_history(user_key, role: str, text_content: str):
     if user_key not in user_histories:
         user_histories[user_key] = []
     user_histories[user_key].append({"role": role, "content": str(text_content)})
-    # Храним до 600 сообщений на каждого человека в чате
     user_histories[user_key] = user_histories[user_key][-MAX_HISTORY_MESSAGES:]
 
-def get_reply(user_key, user_name: str, user_text: str) -> str:
-    formatted_input = f"[{user_name}]: {user_text}" if user_name else user_text
+def get_reply(user_key, user_name: str, user_text: str, reply_ctx: str = "") -> str:
+    prefix = f"[{user_name}] " if user_name else ""
+    formatted_input = f"{prefix}{reply_ctx}{user_text}"
     append_user_history(user_key, "user", formatted_input)
 
     recent_context = user_histories[user_key][-CONTEXT_WINDOW_MESSAGES:]
@@ -225,8 +235,9 @@ def talk(message):
     try:
         user_key = get_user_key(message)
         user_name = message.from_user.first_name if message.from_user else ""
+        reply_ctx = get_reply_context(message)
         bot.send_chat_action(message.chat.id, "typing")
-        reply = get_reply(user_key, user_name, message.text)
+        reply = get_reply(user_key, user_name, message.text, reply_ctx=reply_ctx)
         bot.reply_to(message, reply)
     except Exception as e:
         bot.reply_to(message, f"Ошибка: {e}")
